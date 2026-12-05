@@ -1,0 +1,51 @@
+services:
+  otel-lgtm:
+    image: grafana/otel-lgtm:latest
+    container_name: otel-lgtm
+    ports:
+      - "3000:3000"   # Grafana UI (usuario: admin / clave: admin)
+      - "4317:4317"   # OpenTelemetry Collector (OTLP gRPC)
+      - "4318:4318"   # OpenTelemetry Collector (OTLP HTTP)
+    environment:
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/otel-lgtm/grafana/conf/provisioning/dashboards/custom/ecommerce-observability.json
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+    volumes:
+      - ./grafana/dashboards-provisioning.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/custom.yaml:ro
+      - ./grafana/ecommerce-observability.json:/otel-lgtm/grafana/conf/provisioning/dashboards/custom/ecommerce-observability.json:ro
+    networks:
+      - observability-net
+
+  payments-service:
+    build:
+      context: ./payments-service
+    container_name: payments-service
+    ports:
+      - "8002:8002"
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - ENVIRONMENT=production-sim
+    depends_on:
+      - otel-lgtm
+    networks:
+      - observability-net
+
+  orders-service:
+    build:
+      context: ./orders-service
+    container_name: orders-service
+    ports:
+      - "8001:8001"
+    environment:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4318
+      - PAYMENTS_SERVICE_URL=http://payments-service:8002
+      - ENVIRONMENT=production-sim
+    depends_on:
+      - otel-lgtm
+      - payments-service
+    networks:
+      - observability-net
+
+networks:
+  observability-net:
+    driver: bridge
